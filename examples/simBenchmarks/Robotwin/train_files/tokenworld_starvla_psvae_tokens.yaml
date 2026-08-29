@@ -1,0 +1,122 @@
+run_id: tokenworld_qwenoft_psvae_tokens
+run_root_dir: /mnt/dataset/wfm-chuyao/TokenWorld/checkpoints/starvla
+seed: 3047
+wandb_entity: your_wandb_entity
+wandb_project: tokenworld-starvla
+is_debug: false
+version_id: "0.21"
+
+# PS-VAE comparison arm.  The legacy MLP arm remains in
+# tokenworld_starvla_shared_tokens.yaml with identical data and policy settings.
+framework:
+  name: QwenOFT
+  qwenvl:
+    # Shared local copy downloaded through ModelScope; avoids depending on
+    # Hugging Face connectivity on either baidu worker.
+    base_vlm: /mnt/dataset/wfm-chuyao/TokenWorld/models/Qwen3-VL-4B-Instruct
+    attn_implementation: flash_attention_2
+    shared_token_space:
+      enabled: true
+      codec_type: ps_vae
+      # [height, width], aspect-preserving 4:3 RoboTwin input.
+      image_size: [288, 384]
+      tokens_per_view: 16
+      # Primary compact arm: 3 views x 16 tokens x 96 channels = 4,608
+      # scalars/frame, 62.5% below the 16x256 legacy baseline.
+      token_dim: 96
+      ps_vae:
+        # Stage 1: semantic+KL codec training; the pixel decoder receives
+        # detached latents and action loss is logged but not optimized.
+        # Stage 2 starts automatically after this many optimizer steps.
+        semantic_pretrain_steps: 10000
+        # The paper finds that a shallow two-layer MLP loses semantic
+        # structure.  Use its best three-block Transformer design instead.
+        model_dim: 384
+        depth: 3
+        num_heads: 8
+        mlp_ratio: 4.0
+        dropout: 0.0
+        variational: true
+        sample_posterior: true
+        logvar_min: -10.0
+        logvar_max: 10.0
+        pixel_decoder:
+          enabled: true
+          # Roughly the same pixel budget as 112x112, without geometrically
+          # distorting the 4:3 camera frame.
+          output_size: [96, 128]
+          channels: 128
+        loss:
+          # L_semantic = feature L2 + cosine, matching PS-VAE.
+          semantic_mse: 1.0
+          semantic_cosine: 1.0
+          # Low-beta KL follows common AutoencoderKL practice; the PS-VAE
+          # paper does not publish its exact KL coefficient.
+          kl: 1.0e-6
+          # The paper uses L_pixel/L_semantic = 0.1.
+          pixel: 0.1
+      # Set for policy 2+ after training the pooled shared space once.
+      # checkpoint: /path/to/psvae_reference/final_model/shared_vision_codec.pt
+
+  action_model:
+    action_model_type: MLP
+    action_hidden_dim: 2560
+    action_dim: 14
+    state_dim: 14
+    action_horizon: 50
+
+datasets:
+  vla_data:
+    dataset_py: lerobot_datasets
+    lerobot_version: auto
+    include_state: false
+    data_root_dir: /mnt/dataset/wfm-chuyao/TokenWorld/data/lerobot
+    data_mix: tokenworld_robotwin_success_fail
+    episode_split_manifest: /mnt/dataset/wfm-chuyao/TokenWorld/data/lerobot/tokenworld_episode_split.json
+    action_type: abs_qpos
+    action_mode: abs
+    sequential_step_sampling: false
+    per_device_batch_size: 16
+    load_all_data_for_training: true
+    # [height, width], preserving the source 640x480 camera aspect ratio.
+    obs_image_size: [288, 384]
+    video_backend: pyav
+    num_workers: 4
+    outcome_conditioning:
+      enabled: true
+      inference_outcome: success
+    validation:
+      enabled: true
+      num_batches: 8
+
+trainer:
+  max_train_steps: 100000
+  num_warmup_steps: 5000
+  save_interval: 5000
+  eval_interval: 500
+  learning_rate:
+    base: 1.0e-05
+    qwen_vl_interface.shared_vision_codec: 1.0e-04
+    action_model: 1.0e-04
+  lr_scheduler_type: cosine_with_min_lr
+  scheduler_specific_kwargs:
+    min_lr: 5.0e-07
+  # Shared encoder remains frozen.  Train PS-VAE once on the pooled task set,
+  # then freeze both encoder and codec for every downstream policy.
+  freeze_modules: qwen_vl_interface.model.model.visual
+  loss_scale:
+    vla: 1.0
+    vlm: 0.0
+  max_grad_norm: 1.0
+  weight_decay: 0.0
+  logging_frequency: 10
+  gradient_clipping: 1.0
+  gradient_accumulation_steps: 1
+  optimizer:
+    name: AdamW
+    betas: [0.9, 0.95]
+    eps: 1.0e-08
+    weight_decay: 1.0e-08
+
+  # For policy 2+:
+  # freeze_modules: qwen_vl_interface.model.model.visual,qwen_vl_interface.shared_vision_codec
