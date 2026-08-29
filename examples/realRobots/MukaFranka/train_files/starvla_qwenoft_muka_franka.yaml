@@ -31,7 +31,7 @@ datasets:
       enabled: true
       num_batches: 8
     sequential_step_sampling: false
-    per_device_batch_size: 1
+    per_device_batch_size: 2
     load_all_data_for_training: true
     obs_image_size: [224, 224]
     video_backend: torchvision_av
@@ -40,8 +40,8 @@ datasets:
     persistent_workers: true
 
 trainer:
-  max_train_steps: 50000
-  num_warmup_steps: 5000
+  max_train_steps: 10000
+  num_warmup_steps: 500
   save_interval: 5000
   eval_interval: 1000
   learning_rate:
@@ -60,7 +60,7 @@ trainer:
   weight_decay: 0.0
   logging_frequency: 10
   gradient_clipping: 1.0
-  gradient_accumulation_steps: 4
+  gradient_accumulation_steps: 1
   gradient_checkpointing: true
   optimizer:
     name: AdamW
