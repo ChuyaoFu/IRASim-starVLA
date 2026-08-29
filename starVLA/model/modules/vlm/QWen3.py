@@ -61,6 +61,7 @@ class _QWen3_VL_Interface(nn.Module):
         model_id = qwenvl_config.get("base_vlm", "Qwen/Qwen3-VL-4B-Instruct")
         shared_cfg = qwenvl_config.get("shared_token_space", {}) or {}
         attn_implementation = qwenvl_config.get("attn_implementation", "sdpa")
+        enable_grad_ckpt = bool(qwenvl_config.get("enable_gradient_checkpointing", False))
         # Fallback to sdpa if flash_attention_2 is requested but flash_attn is not installed
         if attn_implementation == "flash_attention_2":
             if not has_flash_attn():
@@ -78,6 +79,20 @@ class _QWen3_VL_Interface(nn.Module):
         # not override Qwen's min/max pixel policy.
         processor = AutoProcessor.from_pretrained(model_id)
         processor.tokenizer.padding_side = "left"
+
+        # `trainer.gradient_checkpointing` is not consumed by the Qwen wrapper.
+        # Wire the framework-level flag to the underlying HF model so language-
+        # backbone fine-tuning does not retain every decoder activation.
+        if enable_grad_ckpt:
+            try:
+                model.gradient_checkpointing_enable(
+                    gradient_checkpointing_kwargs={"use_reentrant": False}
+                )
+                if hasattr(model, "enable_input_require_grads"):
+                    model.enable_input_require_grads()
+                print("[Qwen3-VL] gradient_checkpointing ENABLED (use_reentrant=False)", flush=True)
+            except Exception as exc:
+                print(f"[Qwen3-VL] failed to enable gradient_checkpointing: {exc}", flush=True)
 
         self.model = model
         self.processor = processor

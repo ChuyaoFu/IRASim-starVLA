@@ -1,0 +1,25 @@
+Shared StarVLA Muka-Franka training environment
+================================================
+
+Prefix:
+  /mnt/dataset/wfm-envs/chuyao/envs/starvla-franka
+
+Validated core versions:
+  Python 3.11.13
+  PyTorch 2.7.1+cu126
+  torchvision 0.22.1+cu126
+  transformers 4.57.0
+  accelerate 1.5.2
+  DeepSpeed 0.16.9
+  OmegaConf 2.3.1
+  PyArrow 19.0.1
+  PyAV 12.3.0
+  Albumentations 1.4.18
+  Weights & Biases 0.29.0
+  Rich 15.0.0
+
+The launch scripts use this prefix by default. Override it only when needed:
+  TRAIN_ENV=/path/to/another/env bash run_muka_franka_qwenoft.sh
+
+Each launcher appends stdout/stderr to:
+  results/Checkpoints/<run_id>/train.log

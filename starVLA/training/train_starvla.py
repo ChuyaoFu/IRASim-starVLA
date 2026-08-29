@@ -34,7 +34,7 @@ except ImportError:
 import wandb
 from accelerate import Accelerator, DeepSpeedPlugin
 from accelerate.logging import get_logger
-from accelerate.utils import set_seed
+from accelerate.utils import GradientAccumulationPlugin, set_seed
 from omegaconf import OmegaConf
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -48,7 +48,18 @@ from starVLA.training.trainer_utils.config_tracker import AccessTrackedConfig, w
 from starVLA.training.trainer_utils.trainer_tools import TrainerUtils, build_param_lr_groups, setup_optimizer_and_scheduler, normalize_dotlist_args
 
 deepspeed_plugin = DeepSpeedPlugin()
-accelerator = Accelerator(deepspeed_plugin=deepspeed_plugin)
+# DeepSpeed ZeRO-2 partitions gradients and therefore rejects the model.no_sync()
+# context that Accelerate normally enters on non-boundary accumulation steps.
+# Keep gradient communication enabled for every micro-batch; DeepSpeed still
+# delays optimizer.step() according to its configured accumulation interval.
+gradient_accumulation_plugin = GradientAccumulationPlugin(
+    num_steps=int(os.environ.get("ACCELERATE_GRADIENT_ACCUMULATION_STEPS", "1")),
+    sync_each_batch=True,
+)
+accelerator = Accelerator(
+    deepspeed_plugin=deepspeed_plugin,
+    gradient_accumulation_plugin=gradient_accumulation_plugin,
+)
 accelerator.print(accelerator.state)
 
 # Sane Defaults

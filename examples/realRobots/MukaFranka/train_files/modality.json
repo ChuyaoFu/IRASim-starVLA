@@ -1,0 +1,63 @@
+{
+  "state": {
+    "eef_position": {
+      "start": 0,
+      "end": 3,
+      "dtype": "float32",
+      "absolute": true,
+      "original_key": "observation.state"
+    },
+    "eef_rotation": {
+      "start": 3,
+      "end": 6,
+      "dtype": "float32",
+      "absolute": true,
+      "rotation_type": "euler_angles_rpy",
+      "original_key": "observation.state"
+    },
+    "gripper_closedness": {
+      "start": 6,
+      "end": 7,
+      "dtype": "float32",
+      "absolute": true,
+      "original_key": "observation.state"
+    }
+  },
+  "action": {
+    "eef_position": {
+      "start": 0,
+      "end": 3,
+      "dtype": "float32",
+      "absolute": true,
+      "original_key": "action"
+    },
+    "eef_rotation": {
+      "start": 3,
+      "end": 6,
+      "dtype": "float32",
+      "absolute": true,
+      "rotation_type": "euler_angles_rpy",
+      "original_key": "action"
+    },
+    "gripper_closedness": {
+      "start": 6,
+      "end": 7,
+      "dtype": "float32",
+      "absolute": true,
+      "original_key": "action"
+    }
+  },
+  "video": {
+    "left": {
+      "original_key": "observation.images.left"
+    },
+    "left_wrist": {
+      "original_key": "observation.images.left_wrist"
+    }
+  },
+  "annotation": {
+    "human.action.task_description": {
+      "original_key": "task_index"
+    }
+  }
+}
