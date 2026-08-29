@@ -126,6 +126,7 @@ Tasks (positional):
 
 Optional flags:
   -s, --seed              Eval seed (default: 0, env: ROBOTWIN_SEED)
+  -e, --episodes          Episodes per task (default: 100, env: ROBOTWIN_EVAL_EPISODES)
   -j, --jobs-per-gpu      Concurrent jobs per GPU (default: 1, env: ROBOTWIN_JOBS_PER_GPU)
   -p, --base-port         First port to allocate (default: 5694, env: ROBOTWIN_BASE_PORT)
       --server-timeout    Seconds to wait for server (default: 600, env: ROBOTWIN_SERVER_TIMEOUT)
@@ -144,6 +145,21 @@ Environment variables (lower priority than flags):
   ROBOTWIN_ENV               Conda env name for RoboTwin eval (default: robotwin)
   STARVLA_PYTHON             Explicit python path for starvla (skips conda env lookup)
   ROBOTWIN_PYTHON            Explicit python path for robotwin (skips conda env lookup)
+  ROBOTWIN_EVAL_EPISODES     Number of evaluated episodes per task (default: 100)
+  ROBOTWIN_EVAL_VIDEO_LOG    Save evaluation video: true or false (default: false)
+  ROBOTWIN_VULKAN_ICD        Vulkan ICD path for headless rendering
+  ROBOTWIN_RENDER_SHADER     SAPIEN camera shader (default: default; use rt on a supported GPU)
+  ROBOTWIN_DISABLE_DENOISER  Disable SAPIEN OIDN denoiser: 1 or 0 (default: 1)
+  ROBOTWIN_SKIP_RENDER_PROBE Skip the redundant pre-eval SAPIEN scene (default: 1)
+  ROBOTWIN_SKIP_POLICY_INTERMEDIATE_RENDER  Skip renderer sync between 250 Hz physics substeps (default: 1)
+  ROBOTWIN_POLICY_INTERPOLATION_STEPS  Physics steps per policy action (default: 15, matching save_freq)
+  ROBOTWIN_REUSE_CHUNK_OBSERVATION  Capture one observation per cached action chunk (default: 1)
+  ROBOTWIN_RT_SPP            Ray-tracing samples per pixel (default: 32)
+  ROBOTWIN_RT_PATH_DEPTH     Ray-tracing path depth (default: 8)
+  ROBOTWIN_EXPERT_CHECK      Filter seeds with expert replay: true or false (default: true)
+  ROBOTWIN_START_SEED        Explicit first scene seed (default follows RoboTwin protocol)
+  ROBOTWIN_INSTRUCTION_OVERRIDE  YAML value for a fixed instruction (default: null)
+  ROBOTWIN_USE_TASK_NAME_INSTRUCTION  Use each raw task label as language input (default: 1)
 EOF
 }
 
@@ -406,6 +422,7 @@ TASK_CONFIG=""
 POLICY_NAME=""
 CKPT_PATH=""
 opt_seed=""
+opt_episodes=""
 opt_jobs=""
 opt_port=""
 opt_timeout=""
@@ -417,6 +434,7 @@ while (( $# > 0 )); do
         -n|--name)          POLICY_NAME="$2"; shift 2 ;;
         -c|--ckpt)          CKPT_PATH="$2"; shift 2 ;;
         -s|--seed)          opt_seed="$2"; shift 2 ;;
+        -e|--episodes)      opt_episodes="$2"; shift 2 ;;
         -j|--jobs-per-gpu)  opt_jobs="$2"; shift 2 ;;
         -p|--base-port)     opt_port="$2"; shift 2 ;;
         --server-timeout)   opt_timeout="$2"; shift 2 ;;
@@ -450,9 +468,20 @@ if (( $# == 0 )); then
 fi
 
 ROBOTWIN_SEED="${opt_seed:-${ROBOTWIN_SEED:-0}}"
+ROBOTWIN_EVAL_EPISODES="${opt_episodes:-${ROBOTWIN_EVAL_EPISODES:-100}}"
+ROBOTWIN_EVAL_VIDEO_LOG="${ROBOTWIN_EVAL_VIDEO_LOG:-false}"
 ROBOTWIN_JOBS_PER_GPU="${opt_jobs:-${ROBOTWIN_JOBS_PER_GPU:-1}}"
 ROBOTWIN_BASE_PORT="${opt_port:-${ROBOTWIN_BASE_PORT:-5694}}"
 ROBOTWIN_SERVER_TIMEOUT="${opt_timeout:-${ROBOTWIN_SERVER_TIMEOUT:-600}}"
+if [[ ! "${ROBOTWIN_EVAL_EPISODES}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ROBOTWIN_EVAL_EPISODES must be a positive integer: ${ROBOTWIN_EVAL_EPISODES}" >&2
+    exit 1
+fi
+if [[ "${ROBOTWIN_EVAL_VIDEO_LOG}" != "true" && "${ROBOTWIN_EVAL_VIDEO_LOG}" != "false" ]]; then
+    echo "ROBOTWIN_EVAL_VIDEO_LOG must be true or false: ${ROBOTWIN_EVAL_VIDEO_LOG}" >&2
+    exit 1
+fi
+export ROBOTWIN_EVAL_EPISODES ROBOTWIN_EVAL_VIDEO_LOG
 if ${opt_install}; then
     ROBOTWIN_AUTO_INSTALL_DEPS=1
 fi
@@ -498,7 +527,7 @@ for gpu_id in "${CUDA_DEVICES[@]}"; do
     done
 done
 
-echo "[INFO] mode=${TASK_CONFIG}  name=${POLICY_NAME}  seed=${ROBOTWIN_SEED}"
+echo "[INFO] mode=${TASK_CONFIG}  name=${POLICY_NAME}  seed=${ROBOTWIN_SEED}  episodes=${ROBOTWIN_EVAL_EPISODES}"
 echo "[INFO] ckpt=${CKPT_PATH}"
 echo "[INFO] logs=${LOG_DIR}"
 echo "[INFO] gpus=$(join_arr ',' "${CUDA_DEVICES[@]}")  jobs_per_gpu=${JOBS_PER_GPU}  slots=${TOTAL_SLOTS}"

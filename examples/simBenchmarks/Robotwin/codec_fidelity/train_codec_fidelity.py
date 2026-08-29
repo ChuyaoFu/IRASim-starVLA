@@ -313,6 +313,17 @@ def main() -> None:
         default=None,
         help="Defaults to 108/native for symmetric_qwen and 16 for legacy methods",
     )
+    parser.add_argument(
+        "--latent-grid-size",
+        type=int,
+        nargs=2,
+        metavar=("HEIGHT", "WIDTH"),
+        default=None,
+        help=(
+            "Symmetric-Qwen bottleneck grid. Defaults to the native post-merger "
+            "grid; its area must match --tokens-per-view when both are supplied."
+        ),
+    )
     parser.add_argument("--token-dim", type=int, default=96)
     parser.add_argument("--model-dim", type=int, default=384)
     parser.add_argument("--projection-hidden-dim", type=int, default=1024)

@@ -2,7 +2,18 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+
+# PPU nodes need the vendor runtime loaded before importing torch. These
+# guards keep the launcher usable on ordinary CUDA machines as well.
+set +u
+if [[ -f /etc/dsw/runtime/load_dsw_runtime_env.sh ]]; then
+    source /etc/dsw/runtime/load_dsw_runtime_env.sh
+fi
+if [[ -f /usr/local/PPU_SDK/envsetup.sh ]]; then
+    source /usr/local/PPU_SDK/envsetup.sh cuda
+fi
+set -u
 
 export PYTHONPATH="${REPO_ROOT}:${PYTHONPATH:-}"
 

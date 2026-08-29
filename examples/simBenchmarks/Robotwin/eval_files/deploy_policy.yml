@@ -11,3 +11,11 @@ port: 5694
 unnorm_key: "new_embodiment"
 action_mode: "abs"
 normalization_mode: "min_max"  # options: min_max, q99
+image_size: [288, 384]  # [height, width], matching cam_high training
+input_views: ["cam_high"]
+close_client_after_inference: true
+eval_num_episodes: 100
+eval_video_log: false
+expert_check: true
+start_seed: null
+instruction_override: null

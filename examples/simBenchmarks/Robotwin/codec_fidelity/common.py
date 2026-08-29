@@ -226,6 +226,7 @@ def build_codec(
     num_heads: int,
     pixel_output_size: Sequence[int],
     grid_size: Sequence[int] | None = None,
+    latent_grid_size: Sequence[int] | None = None,
     projection_hidden_dim: int = 1024,
     kl_weight: float = 1.0e-6,
 ):
@@ -246,16 +247,23 @@ def build_codec(
     if method == "symmetric_qwen":
         if grid_size is None:
             raise ValueError("symmetric_qwen requires the fixed post-merger grid_size")
-        if int(tokens_per_view) != int(native_tokens):
+        if math.prod(map(int, grid_size)) != int(native_tokens):
             raise ValueError(
-                "symmetric_qwen preserves every spatial token: "
-                f"tokens_per_view={tokens_per_view} must equal native_tokens={native_tokens}"
+                f"grid_size={grid_size} does not contain native_tokens={native_tokens}"
             )
+        if latent_grid_size is None:
+            if int(tokens_per_view) != int(native_tokens):
+                raise ValueError(
+                    "A reduced symmetric_qwen bottleneck requires latent_grid_size; "
+                    f"got tokens_per_view={tokens_per_view} and native_tokens={native_tokens}"
+                )
+            latent_grid_size = grid_size
         return SymmetricQwenVisionTokenCodec(
             input_dim=input_dim,
             token_dim=token_dim,
             tokens_per_view=tokens_per_view,
             grid_size=grid_size,
+            latent_grid_size=latent_grid_size,
             depth=depth,
             num_heads=num_heads,
             mlp_ratio=4.0,
@@ -311,16 +319,30 @@ def _post_merger_grid(cache_spec: dict, native_tokens: int) -> list[int]:
 
 def codec_config_from_args(args, cache_spec: dict) -> dict:
     native_shape = tuple(map(int, cache_spec["native_feature_shape"]))
-    default_tokens = native_shape[0] if args.method == "symmetric_qwen" else 16
+    native_grid = _post_merger_grid(cache_spec, native_shape[0])
+    latent_grid = None
+    if args.method == "symmetric_qwen":
+        latent_grid = list(
+            map(
+                int,
+                args.latent_grid_size
+                if getattr(args, "latent_grid_size", None) is not None
+                else native_grid,
+            )
+        )
+        default_tokens = math.prod(latent_grid)
+    else:
+        default_tokens = 16
     tokens_per_view = (
         int(args.tokens_per_view)
         if args.tokens_per_view is not None
         else default_tokens
     )
-    if args.method == "symmetric_qwen" and tokens_per_view != native_shape[0]:
+    if args.method == "symmetric_qwen" and tokens_per_view != math.prod(latent_grid):
         raise ValueError(
-            "symmetric_qwen does not resample tokens: omit --tokens-per-view or set it to "
-            f"{native_shape[0]}, got {tokens_per_view}"
+            "For symmetric_qwen, --tokens-per-view must equal the latent-grid area "
+            f"{latent_grid[0]}x{latent_grid[1]}={math.prod(latent_grid)}, "
+            f"got {tokens_per_view}"
         )
     return {
         "method": args.method,
@@ -331,7 +353,8 @@ def codec_config_from_args(args, cache_spec: dict) -> dict:
         "model_dim": int(args.model_dim),
         "depth": int(args.depth),
         "num_heads": int(args.num_heads),
-        "grid_size": _post_merger_grid(cache_spec, native_shape[0]),
+        "grid_size": native_grid,
+        "latent_grid_size": latent_grid,
         "projection_hidden_dim": int(args.projection_hidden_dim),
         "kl_weight": float(args.kl_weight),
         "pixel_output_size": list(map(int, cache_spec["pixel_target_shape"][-2:])),
@@ -350,6 +373,7 @@ def instantiate_codec(config: dict):
         num_heads=int(config["num_heads"]),
         pixel_output_size=config["pixel_output_size"],
         grid_size=config.get("grid_size"),
+        latent_grid_size=config.get("latent_grid_size"),
         projection_hidden_dim=int(config.get("projection_hidden_dim", 1024)),
         kl_weight=float(config.get("kl_weight", 1.0e-6)),
     )

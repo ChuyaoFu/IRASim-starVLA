@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT=${REPO_ROOT:-/mnt/dataset/wfm-chuyao/TokenWorld/starVLA}
-PYTHON_BIN=${PYTHON_BIN:-/mnt/dataset/wfm-envs/chuyao/envs/fastwam/bin/python}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../../../.." && pwd)}
+LIGHTEWM_ROOT=${LIGHTEWM_ROOT:-$(cd "${REPO_ROOT}/../.." && pwd)}
+PYTHON_BIN=${PYTHON_BIN:-$(command -v python)}
 CONFIG=${CONFIG:-${REPO_ROOT}/examples/simBenchmarks/Robotwin/train_files/tokenworld_qwenoft_success_teacher.yaml}
 PREFLIGHT=${REPO_ROOT}/examples/simBenchmarks/Robotwin/train_files/preflight_qwenoft_success.py
 ACCELERATE_CONFIG=${REPO_ROOT}/starVLA/config/deepseeds/deepspeed_zero2.yaml
+QWEN_MODEL=${QWEN_MODEL:-${LIGHTEWM_ROOT}/models/Qwen3-VL-4B-Instruct}
+DATA_ROOT=${DATA_ROOT:-${LIGHTEWM_ROOT}/data/lerobot}
+EPISODE_SPLIT_MANIFEST=${EPISODE_SPLIT_MANIFEST:-${LIGHTEWM_ROOT}/assets/manifests/robotwin/tokenworld_episode_split.json}
+RUN_ROOT_DIR=${RUN_ROOT_DIR:-${LIGHTEWM_ROOT}/logs/action_expert}
 NUM_PROCESSES=${NUM_PROCESSES:-8}
 RUN_ID=${RUN_ID:-tokenworld_qwenoft_success_teacher}
 PER_DEVICE_BATCH_SIZE=${PER_DEVICE_BATCH_SIZE:-4}
@@ -18,12 +24,13 @@ VAL_BATCHES=${VAL_BATCHES:-8}
 NUM_WORKERS=${NUM_WORKERS:-4}
 PREFLIGHT_ONLY=${PREFLIGHT_ONLY:-0}
 SKIP_PREFLIGHT=${SKIP_PREFLIGHT:-0}
-LOG_DIR=${LOG_DIR:-${REPO_ROOT}/logs}
+DRY_RUN=${DRY_RUN:-0}
+LOG_DIR=${LOG_DIR:-${LIGHTEWM_ROOT}/logs/starvla}
 LOG_FILE=${LOG_FILE:-${LOG_DIR}/${RUN_ID}.log}
 
 if [[ ! -x "${PYTHON_BIN}" ]]; then
-  echo "ERROR: shared fastwam Python is not executable: ${PYTHON_BIN}" >&2
-  echo "Activate with: source /mnt/dataset/wfm-envs/chuyao/bin/activate && conda activate fastwam" >&2
+  echo "ERROR: Python is not executable: ${PYTHON_BIN}" >&2
+  echo "Activate the target cluster environment or set PYTHON_BIN." >&2
   exit 2
 fi
 for path in "${CONFIG}" "${PREFLIGHT}" "${ACCELERATE_CONFIG}"; do
@@ -45,6 +52,18 @@ export TRANSFORMERS_OFFLINE=${TRANSFORMERS_OFFLINE:-1}
 export NCCL_ASYNC_ERROR_HANDLING=${NCCL_ASYNC_ERROR_HANDLING:-1}
 export NCCL_DEBUG=${NCCL_DEBUG:-WARN}
 export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
+
+if [[ "${DRY_RUN}" == "1" ]]; then
+  echo "QwenOFT action-expert dry run"
+  echo "  repo:      ${REPO_ROOT}"
+  echo "  Python:    ${PYTHON_BIN}"
+  echo "  config:    ${CONFIG}"
+  echo "  model:     ${QWEN_MODEL}"
+  echo "  data:      ${DATA_ROOT}"
+  echo "  manifest:  ${EPISODE_SPLIT_MANIFEST}"
+  echo "  run root:  ${RUN_ROOT_DIR}"
+  exit 0
+fi
 
 # The conda environment carries its own NCCL runtime.  Add it explicitly so
 # a fresh eight-GPU node does not depend on node-local apt libraries.
@@ -85,6 +104,10 @@ echo "  Steps:        ${MAX_TRAIN_STEPS}"
   starVLA/training/train_starvla.py \
   --config_yaml "${CONFIG}" \
   --run_id "${RUN_ID}" \
+  --run_root_dir "${RUN_ROOT_DIR}" \
+  --framework.qwenvl.base_vlm "${QWEN_MODEL}" \
+  --datasets.vla_data.data_root_dir "${DATA_ROOT}" \
+  --datasets.vla_data.episode_split_manifest "${EPISODE_SPLIT_MANIFEST}" \
   --datasets.vla_data.per_device_batch_size "${PER_DEVICE_BATCH_SIZE}" \
   --datasets.vla_data.num_workers "${NUM_WORKERS}" \
   --datasets.vla_data.validation.num_batches "${VAL_BATCHES}" \

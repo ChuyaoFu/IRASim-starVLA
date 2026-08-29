@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -120,6 +121,8 @@ def _finalize(cache_root: Path) -> None:
     task_to_id = {task: index for index, task in enumerate(task_names)}
     latent_method = str(plan["latent_method"])
     accumulators = {"action": {}, "state": {}, latent_method: {}}
+    video_keys = list(plan["video_keys"])
+    latent_by_view_accumulators = {key: {} for key in video_keys}
     records = []
     total_frames = {"train": 0, "val": 0}
     latent_spec = None
@@ -155,6 +158,15 @@ def _finalize(cache_root: Path) -> None:
             _running_stats_update(accumulators["action"], payload["actions"])
             _running_stats_update(accumulators["state"], payload["states"])
             _running_stats_update(accumulators[latent_method], latents)
+            if int(latents.shape[1]) != len(video_keys):
+                raise ValueError(
+                    f"Latent view count does not match video_keys in {path}: "
+                    f"{int(latents.shape[1])} != {len(video_keys)}"
+                )
+            for view_index, view_key in enumerate(video_keys):
+                _running_stats_update(
+                    latent_by_view_accumulators[view_key], latents[:, view_index]
+                )
         total_frames[row["split"]] += frames
         records.append(
             {
@@ -183,6 +195,12 @@ def _finalize(cache_root: Path) -> None:
         "action": _finish_stats(accumulators["action"]),
         "state": _finish_stats(accumulators["state"]),
         latent_method: _finish_stats(accumulators[latent_method]),
+        "latent_by_view": {
+            latent_method: {
+                view_key: _finish_stats(view_accumulator)
+                for view_key, view_accumulator in latent_by_view_accumulators.items()
+            }
+        },
     }
     atomic_torch_save(stats, cache_root / "train_stats.pt")
     spec = {
@@ -329,9 +347,13 @@ def main() -> None:
         raise ValueError(
             f"Formal ACWM export requires {DEFAULT_LATENT_METHOD}, got {latent_method}"
         )
-    if int(codec_config["token_dim"]) != 96 or int(codec_config["tokens_per_view"]) != 108:
+    latent_grid = list(
+        map(int, codec_config.get("latent_grid_size", codec_config["grid_size"]))
+    )
+    if math.prod(latent_grid) != int(codec_config["tokens_per_view"]):
         raise ValueError(
-            "Formal ACWM export requires one 96-D latent at each of 108 spatial positions"
+            f"Codec latent grid {latent_grid} does not match tokens_per_view="
+            f"{codec_config['tokens_per_view']}"
         )
     plan = _plan(args, records, latent_method, codec_config)
     if rank == 0:
@@ -393,6 +415,12 @@ def main() -> None:
             "states": states,
             "latents": {latent_method: latents},
             "post_merger_grid_hw": list(map(int, codec_config["grid_size"])),
+            "latent_grid_hw": list(
+                map(
+                    int,
+                    codec_config.get("latent_grid_size", codec_config["grid_size"]),
+                )
+            ),
         }
         path = _cache_path(args.output, record)
         atomic_torch_save(payload, path)

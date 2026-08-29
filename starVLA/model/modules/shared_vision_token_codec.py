@@ -257,13 +257,15 @@ class QwenVisionTransformerBlock(nn.Module):
 
 
 class SymmetricQwenVisionTokenCodec(nn.Module):
-    """Channel-only semantic VAE for post-merger Qwen visual embeddings.
+    """Spatial-and-channel semantic VAE for post-merger Qwen embeddings.
 
     This is the paper-aligned comparison codec requested for the fidelity
-    experiment.  It preserves the full merged spatial grid and contains no
-    learned queries, token resampling or RGB decoder:
+    experiment.  The native ``9x12`` path is exactly the original channel-only
+    codec.  Smaller latent grids use deterministic 2-D average pooling before
+    the posterior and bilinear expansion before the decoder, which changes
+    only bottleneck capacity and introduces no learned resampler parameters:
 
-    ``3 x Qwen vision block -> compression MLP -> latent MLP -> 3 x Qwen vision block``.
+    ``Qwen blocks -> optional 2-D pool -> latent MLP -> optional 2-D expand -> Qwen blocks``.
 
     The blocks reproduce the Qwen3-VL vision-block topology but are freshly
     initialized and trained as part of the codec.  The compression MLP
@@ -280,6 +282,7 @@ class SymmetricQwenVisionTokenCodec(nn.Module):
         token_dim: int = 96,
         tokens_per_view: int = 108,
         grid_size: Sequence[int] = (9, 12),
+        latent_grid_size: Sequence[int] | None = None,
         depth: int = 3,
         num_heads: int = 16,
         mlp_ratio: float = 4.0,
@@ -299,9 +302,27 @@ class SymmetricQwenVisionTokenCodec(nn.Module):
         if len(grid_size) != 2:
             raise ValueError(f"grid_size must be [height,width], got {grid_size}")
         self.grid_size = tuple(map(int, grid_size))
-        if math.prod(self.grid_size) != int(tokens_per_view):
+        self.native_grid_size = self.grid_size
+        self.native_tokens_per_view = math.prod(self.native_grid_size)
+        self.latent_grid_size = tuple(
+            map(int, latent_grid_size if latent_grid_size is not None else grid_size)
+        )
+        if len(self.latent_grid_size) != 2 or min(self.latent_grid_size) <= 0:
             raise ValueError(
-                f"grid_size={self.grid_size} contains {math.prod(self.grid_size)} tokens, "
+                f"latent_grid_size must be two positive integers, got {self.latent_grid_size}"
+            )
+        if any(
+            latent > native
+            for latent, native in zip(self.latent_grid_size, self.native_grid_size)
+        ):
+            raise ValueError(
+                f"latent_grid_size={self.latent_grid_size} cannot exceed native "
+                f"grid_size={self.native_grid_size}"
+            )
+        if math.prod(self.latent_grid_size) != int(tokens_per_view):
+            raise ValueError(
+                f"latent_grid_size={self.latent_grid_size} contains "
+                f"{math.prod(self.latent_grid_size)} tokens, "
                 f"but tokens_per_view={tokens_per_view}; token resampling is not allowed"
             )
 
@@ -360,7 +381,7 @@ class SymmetricQwenVisionTokenCodec(nn.Module):
         )
 
         rope_cos, rope_sin = self._make_2d_rope(
-            self.grid_size,
+            self.native_grid_size,
             head_dim=self.input_dim // self.num_heads,
             theta=self.rope_theta,
         )
@@ -406,14 +427,41 @@ class SymmetricQwenVisionTokenCodec(nn.Module):
         parameter = self.posterior_projection[0].weight
         stacked = []
         for features in per_view_features:
-            expected = (self.tokens_per_view, self.input_dim)
+            expected = (self.native_tokens_per_view, self.input_dim)
             if features.ndim != 2 or tuple(features.shape) != expected:
                 raise ValueError(
                     f"Expected every view to have fixed shape {expected}, got {tuple(features.shape)}; "
-                    "the symmetric codec never resamples tokens"
+                    "the symmetric codec requires the fixed native Qwen grid"
                 )
             stacked.append(features.to(device=parameter.device, dtype=parameter.dtype))
         return torch.stack(stacked, dim=0)
+
+    def _pool_to_latent_grid(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        if self.latent_grid_size == self.native_grid_size:
+            return hidden_states
+        batch, _, channels = hidden_states.shape
+        native_height, native_width = self.native_grid_size
+        grid = hidden_states.reshape(batch, native_height, native_width, channels)
+        grid = grid.permute(0, 3, 1, 2).contiguous()
+        pooled = F.adaptive_avg_pool2d(grid, self.latent_grid_size)
+        return pooled.permute(0, 2, 3, 1).reshape(batch, self.tokens_per_view, channels)
+
+    def _expand_to_native_grid(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        if self.latent_grid_size == self.native_grid_size:
+            return hidden_states
+        batch, _, channels = hidden_states.shape
+        latent_height, latent_width = self.latent_grid_size
+        grid = hidden_states.reshape(batch, latent_height, latent_width, channels)
+        grid = grid.permute(0, 3, 1, 2).contiguous()
+        expanded = F.interpolate(
+            grid,
+            size=self.native_grid_size,
+            mode="bilinear",
+            align_corners=False,
+        )
+        return expanded.permute(0, 2, 3, 1).reshape(
+            batch, self.native_tokens_per_view, channels
+        )
 
     def encode_with_posterior(
         self,
@@ -423,6 +471,7 @@ class SymmetricQwenVisionTokenCodec(nn.Module):
         hidden_states = self._stack_features(per_view_features)
         for block in self.encoder_blocks:
             hidden_states = block(hidden_states, self.rope_cos, self.rope_sin)
+        hidden_states = self._pool_to_latent_grid(hidden_states)
         posterior_hidden = self.posterior_projection(hidden_states)
         mean = self.to_mean(posterior_hidden)
         logvar = self.to_logvar(posterior_hidden).clamp(self.logvar_min, self.logvar_max)
@@ -454,9 +503,9 @@ class SymmetricQwenVisionTokenCodec(nn.Module):
             )
         if len(native_token_counts) != shared_tokens.shape[0]:
             raise ValueError("native_token_counts must contain one entry per encoded view")
-        if any(int(count) != self.tokens_per_view for count in native_token_counts):
+        if any(int(count) != self.native_tokens_per_view for count in native_token_counts):
             raise ValueError(
-                f"All native token counts must remain {self.tokens_per_view}; "
+                f"All native token counts must remain {self.native_tokens_per_view}; "
                 f"got {list(map(int, native_token_counts))}"
             )
 
@@ -464,6 +513,7 @@ class SymmetricQwenVisionTokenCodec(nn.Module):
         hidden_states = self.from_latent(
             shared_tokens.to(device=parameter.device, dtype=parameter.dtype)
         )
+        hidden_states = self._expand_to_native_grid(hidden_states)
         for block in self.decoder_blocks:
             hidden_states = block(hidden_states, self.rope_cos, self.rope_sin)
         return list(hidden_states.unbind(0))
@@ -476,7 +526,7 @@ class SymmetricQwenVisionTokenCodec(nn.Module):
     ) -> tuple[torch.Tensor, list[torch.Tensor], dict[str, torch.Tensor]]:
         del pixel_targets, detach_pixel_latent
         tokens, mean, logvar = self.encode_with_posterior(per_view_features)
-        decoded = self.decode(tokens, [self.tokens_per_view] * tokens.shape[0])
+        decoded = self.decode(tokens, [self.native_tokens_per_view] * tokens.shape[0])
         teacher = torch.stack(
             [features.detach().float() for features in per_view_features],
             dim=0,

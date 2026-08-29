@@ -21,7 +21,8 @@ class ModelClient:
         horizon: int = 0,
         action_ensemble=False,
         action_ensemble_horizon: Optional[int] = 3,
-        image_size: list[int] = [224, 224],
+        image_size: Optional[list[int]] = None,
+        input_views: Optional[list[str]] = None,
         use_ddim: bool = True,
         num_ddim_steps: int = 10,
         adaptive_ensemble_alpha=0.1,
@@ -29,9 +30,14 @@ class ModelClient:
         port=5694,
         action_mode: str = "abs",
         normalization_mode: str = "min_max",
+        close_client_after_inference: bool = False,
     ) -> None:
 
         self.client = WebsocketClientPolicy(host, port)
+        self._client_closed = False
+        self.host = host
+        self.port = port
+        self.close_client_after_inference = close_client_after_inference
         self.policy_setup = policy_setup
         self.unnorm_key = unnorm_key
 
@@ -41,7 +47,16 @@ class ModelClient:
         )
         self.use_ddim = use_ddim
         self.num_ddim_steps = num_ddim_steps
-        self.image_size = image_size
+        # image_size uses the training convention [height, width]. OpenCV's
+        # resize API expects the reverse order, handled in _resize_image.
+        self.image_size = image_size or [288, 384]
+        if len(self.image_size) != 2:
+            raise ValueError(f"image_size must be [height, width], got {self.image_size}")
+        self.input_views = input_views or ["cam_high"]
+        supported_views = {"cam_high", "cam_left_wrist", "cam_right_wrist"}
+        unknown_views = set(self.input_views) - supported_views
+        if unknown_views:
+            raise ValueError(f"Unsupported input views: {sorted(unknown_views)}")
         self.horizon = horizon
         self.action_ensemble = action_ensemble and (AdaptiveEnsembler is not None)
         self.adaptive_ensemble_alpha = adaptive_ensemble_alpha
@@ -73,6 +88,7 @@ class ModelClient:
             f"action_mode: {action_mode}, normalization_mode: {normalization_mode}, "
             f"server_meta: {server_meta} ***"
         )
+        print(f"*** input_views: {self.input_views}, image_size_hw: {self.image_size} ***")
 
     def reset(self, task_description: str) -> None:
         self.task_description = task_description
@@ -137,6 +153,9 @@ class ModelClient:
             #   - image order : the ordering of those camera views
             #   - action normalization: unnorm_key must match the training dataset stats
             # ==============================================================================
+            if self._client_closed:
+                self.client = WebsocketClientPolicy(self.host, self.port)
+                self._client_closed = False
             response = self.client.predict_action(vla_input)
             # server already un-normalized via training-time transform
             raw_actions = np.array(response["data"]["actions"][0])  # (chunk, D)
@@ -162,6 +181,12 @@ class ModelClient:
         current_action = current_action[[0, 1, 2, 3, 4, 5, 12, 6, 7, 8, 9, 10, 11, 13]]
         return current_action
 
+    def close_client_for_render(self) -> None:
+        """Close the sync websocket only after step() finishes processing."""
+        if self.close_client_after_inference and not self._client_closed:
+            self.client.close()
+            self._client_closed = True
+
     def _delta_to_absolute(self, delta_actions: np.ndarray, current_state: np.ndarray) -> np.ndarray:
         """Convert delta actions to absolute actions."""
         abs_actions = np.zeros_like(delta_actions)
@@ -176,7 +201,8 @@ class ModelClient:
         return rel_actions + self.initial_state
 
     def _resize_image(self, image: np.ndarray) -> np.ndarray:
-        image = cv.resize(image, tuple(self.image_size), interpolation=cv.INTER_AREA)
+        height, width = self.image_size
+        image = cv.resize(image, (width, height), interpolation=cv.INTER_AREA)
         return image
 
 
@@ -190,6 +216,9 @@ def get_model(usr_args):
         "action_normalization_mode",
         usr_args.get("normalization_mode", "min_max"),
     )
+    image_size = usr_args.get("image_size", [288, 384])
+    input_views = usr_args.get("input_views", ["cam_high"])
+    close_client_after_inference = bool(usr_args.get("close_client_after_inference", False))
 
     if policy_ckpt_path is None:
         raise ValueError("policy_ckpt_path must be provided in config")
@@ -201,6 +230,9 @@ def get_model(usr_args):
         unnorm_key=unnorm_key,
         action_mode=action_mode,
         normalization_mode=normalization_mode,
+        image_size=image_size,
+        input_views=input_views,
+        close_client_after_inference=close_client_after_inference,
     )
 
 
@@ -213,12 +245,16 @@ def eval(TASK_ENV, model, observation):
     instruction = TASK_ENV.get_instruction()
 
     # Prepare images
-    head_img = observation["observation"]["head_camera"]["rgb"]
-    left_img = observation["observation"]["left_camera"]["rgb"]
-    right_img = observation["observation"]["right_camera"]["rgb"]
-
-    # Order: [head, left, right] to match training order
-    images = [head_img, left_img, right_img]
+    view_to_observation_key = {
+        "cam_high": "head_camera",
+        "cam_left_wrist": "left_camera",
+        "cam_right_wrist": "right_camera",
+    }
+    # Preserve the exact view count and order used during training.
+    images = [
+        observation["observation"][view_to_observation_key[view]]["rgb"]
+        for view in model.input_views
+    ]
 
     state = observation["joint_action"]["vector"]
     example = {
@@ -228,6 +264,14 @@ def eval(TASK_ENV, model, observation):
     }
 
     action = model.step(example, step=TASK_ENV.take_action_cnt)
+    if not np.all(np.isfinite(action)):
+        raise ValueError(f"Policy returned non-finite action: {action}")
+    if TASK_ENV.take_action_cnt % model.action_chunk_size == 0:
+        print(
+            f"Policy action chunk: first={np.array2string(action, precision=4)}, "
+            f"min={action.min():.4f}, max={action.max():.4f}"
+        )
+    model.close_client_for_render()
 
     # Execute action
     TASK_ENV.take_action(action)

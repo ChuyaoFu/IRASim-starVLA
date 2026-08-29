@@ -29,6 +29,7 @@ from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
 
 _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parents[3]
+_IRASIM_ROOT = _ROOT.parents[1]
 for _path in (_ROOT, _HERE):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -58,12 +59,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--model",
         type=Path,
-        default=Path("/mnt/dataset/wfm-chuyao/TokenWorld/models/Qwen3-VL-4B-Instruct"),
+        default=_IRASIM_ROOT / "pretrained_models/Qwen3-VL-4B-Instruct",
     )
     parser.add_argument(
         "--data-root",
         type=Path,
-        default=Path("/mnt/dataset/wfm-chuyao/TokenWorld/data/lerobot"),
+        default=_IRASIM_ROOT / "robotdata/robotwin-success-fail-lerobot",
     )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -95,6 +96,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--expected-world-size", type=int, default=0)
     parser.add_argument("--require-all-episodes-in-split", action="store_true")
     parser.add_argument("--token-dim", type=int, default=96)
+    parser.add_argument(
+        "--latent-grid-size",
+        type=int,
+        nargs=2,
+        metavar=("HEIGHT", "WIDTH"),
+        default=GRID_SIZE,
+        help="Spatial S-VAE bottleneck grid; native Qwen post-merger grid is 9x12.",
+    )
     parser.add_argument("--projection-hidden-dim", type=int, default=1024)
     parser.add_argument("--depth", type=int, default=3)
     parser.add_argument("--num-heads", type=int, default=16)
@@ -108,6 +117,11 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=5000,
         help="Write an exact optimizer/scheduler resume checkpoint; 0 disables it.",
+    )
+    parser.add_argument(
+        "--save-every-epoch",
+        action="store_true",
+        help="Keep a weights-only epoch_NNNN.pt checkpoint after every validation epoch.",
     )
     parser.add_argument("--resume", type=Path, default=None)
     parser.add_argument("--no-auto-resume", action="store_true")
@@ -347,16 +361,24 @@ class CodecObjective(nn.Module):
 
 
 def codec_config(args: argparse.Namespace) -> dict:
+    latent_grid = list(map(int, args.latent_grid_size))
+    if min(latent_grid) <= 0:
+        raise ValueError(f"latent_grid_size must be positive, got {latent_grid}")
+    if any(latent > native for latent, native in zip(latent_grid, GRID_SIZE)):
+        raise ValueError(
+            f"latent_grid_size={latent_grid} cannot exceed native grid {GRID_SIZE}"
+        )
     return {
         "method": "symmetric_qwen",
         "input_dim": INPUT_DIM,
         "native_tokens": NATIVE_TOKENS,
-        "tokens_per_view": NATIVE_TOKENS,
+        "tokens_per_view": math.prod(latent_grid),
         "token_dim": int(args.token_dim),
         "model_dim": 384,
         "depth": int(args.depth),
         "num_heads": int(args.num_heads),
         "grid_size": GRID_SIZE,
+        "latent_grid_size": latent_grid,
         "projection_hidden_dim": int(args.projection_hidden_dim),
         "kl_weight": float(args.kl_weight),
         "pixel_output_size": [96, 128],
@@ -785,6 +807,19 @@ def main() -> None:
                         validation,
                     ),
                     args.output / "best.pt",
+                )
+            if args.save_every_epoch:
+                atomic_torch_save(
+                    _weights_payload(
+                        codec,
+                        run["codec_config"],
+                        run,
+                        manifest_summary,
+                        epoch,
+                        global_step,
+                        validation,
+                    ),
+                    args.output / f"epoch_{epoch:04d}.pt",
                 )
         if dist.is_initialized():
             dist.barrier()

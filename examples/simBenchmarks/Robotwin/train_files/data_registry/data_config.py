@@ -80,6 +80,15 @@ class AgilexData50Config(AgilexDataConfig):
 
 
 # ---------------------------------------------------------------------------
+# DataConfig — Agilex 50, fixed cam_high-only observation
+# ---------------------------------------------------------------------------
+class AgilexCamHighData50Config(AgilexData50Config):
+    """RoboTwin 50-step actions conditioned on the high camera only."""
+
+    video_keys = ["video.cam_high"]
+
+
+# ---------------------------------------------------------------------------
 # DataConfig — ARX X5
 # ---------------------------------------------------------------------------
 class ArxX5DataConfig:
@@ -123,6 +132,7 @@ class ArxX5DataConfig:
 ROBOT_TYPE_CONFIG_MAP = {
     "robotwin": AgilexDataConfig(),
     "robotwin50": AgilexData50Config(),
+    "robotwin50_cam_high": AgilexCamHighData50Config(),
     "arx_x5": ArxX5DataConfig(),
 }
 
@@ -136,6 +146,12 @@ ROBOT_TYPE_TO_EMBODIMENT_TAG = {
 # Mixtures
 # ---------------------------------------------------------------------------
 DATASET_NAMED_MIXTURES = {
+    # Controlled single-view counterpart of tokenworld_robotwin_success.
+    # It reuses the exact same episodes and action targets; only video_keys
+    # changes from three cameras to cam_high.
+    "tokenworld_robotwin_success_cam_high": [
+        ("robotwin_success", 1.0, "robotwin50_cam_high"),
+    ],
     "robotwin_all": [
         ("Clean/adjust_bottle", 1.0, "robotwin"), ("Randomized/adjust_bottle", 1.0, "robotwin"),
         ("Clean/beat_block_hammer", 1.0, "robotwin"), ("Randomized/beat_block_hammer", 1.0, "robotwin"),
