@@ -17,8 +17,11 @@ RUN_ROOT_DIR="${RUN_ROOT_DIR:-${REPO_ROOT}/results/Checkpoints}"
 RUN_ID="${RUN_ID:-muka_franka_qwengr00t}"
 PER_DEVICE_BATCH_SIZE=2
 GRADIENT_ACCUMULATION_STEPS=1
-MAX_TRAIN_STEPS=10000
+# Five full train-set equivalents at global batch 16:
+# ceil(5 * 226996 train transitions / 16) = 70937 optimizer updates.
+MAX_TRAIN_STEPS=70937
 NUM_WARMUP_STEPS=500
+IS_RESUME=true
 SAVE_INTERVAL="${SAVE_INTERVAL:-5000}"
 EVAL_INTERVAL="${EVAL_INTERVAL:-1000}"
 ATTN_IMPLEMENTATION="${ATTN_IMPLEMENTATION:-sdpa}"
@@ -77,6 +80,7 @@ TRAIN_ARGS=(
   --trainer.gradient_accumulation_steps "${GRADIENT_ACCUMULATION_STEPS}"
   --trainer.max_train_steps "${MAX_TRAIN_STEPS}"
   --trainer.num_warmup_steps "${NUM_WARMUP_STEPS}"
+  --trainer.is_resume "${IS_RESUME}"
   --trainer.save_interval "${SAVE_INTERVAL}"
   --trainer.eval_interval "${EVAL_INTERVAL}"
   --run_root_dir "${RUN_ROOT_DIR}"
