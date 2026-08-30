@@ -27,7 +27,13 @@ export RUN_ROOT_DIR
 export RUN_ID="${RESUME_RUN_ID}"
 export NUM_PROCESSES=8
 export CUDA_VISIBLE_DEVICES=8,9,10,11,12,13,14,15
+export PPU_SDK=/usr/local/PPU_SDK
+export CUDA_HOME=/usr/local/PPU_SDK/CUDA_SDK
+export CUDA_PATH=/usr/local/PPU_SDK/CUDA_SDK
+export CUDA_TOOLKIT_ROOT=/usr/local/PPU_SDK/CUDA_SDK
+export SAILSHMEM_DIR=/usr/local/PPU_SDK/sailSHMEM
 export PATH="/usr/local/PPU_SDK/CUDA_SDK/bin:/usr/local/PPU_SDK/asight/bin:/usr/local/PPU_SDK/bin:/usr/local/PPU_SDK/ppu-smi/bin:${PATH}"
 export LD_LIBRARY_PATH="/opt/accl-p:/usr/local/PPU_SDK/CUDA_SDK/lib64:/usr/local/PPU_SDK/lib:/usr/local/PPU_SDK/sailSHMEM/lib:${LD_LIBRARY_PATH:-}"
+export LIBRARY_PATH="/usr/local/PPU_SDK/CUDA_SDK/lib64:/usr/local/PPU_SDK/lib:${LIBRARY_PATH:-}"
 
 exec "${SCRIPT_DIR}/run_muka_franka_qwengr00t.sh"
