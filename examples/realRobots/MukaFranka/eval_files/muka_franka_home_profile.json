@@ -1,0 +1,246 @@
+{
+  "profile_version": 1,
+  "profile_name": "muka_franka_starvla_home",
+  "dataset": {
+    "name": "franka-data",
+    "split_manifest": "meta/starvla_train_val_split.json",
+    "split": "train",
+    "episode_count": 551,
+    "start_frame_rule": "minimum frame_index per episode; verified frame_index == 0"
+  },
+  "control_contract": {
+    "coordinate_frame": "robot_base",
+    "position_unit": "m",
+    "rotation_storage": "Euler XYZ",
+    "rotation_convention": "extrinsic; R = Rz @ Ry @ Rx",
+    "rotation_unit": "rad",
+    "action_type": "absolute achieved EEF state",
+    "control_rate_hz": 15,
+    "gripper_signal": "continuous closedness; 0=open, 1=closed",
+    "camera_order": [
+      "left",
+      "left_wrist"
+    ]
+  },
+  "home": {
+    "selection": "observed train-start medoid in normalized position/SO(3) distance",
+    "source_episode_index": 316,
+    "source_task_index": 3,
+    "eef_position_m": [
+      0.5951446890830994,
+      -0.012281623668968678,
+      0.5951080322265625
+    ],
+    "eef_rotation_rpy_rad": [
+      3.076542615890503,
+      -0.045888546854257584,
+      -0.03176950290799141
+    ],
+    "eef_rotation_quaternion_xyzw": [
+      0.9990701284458148,
+      -0.0166174756382833,
+      0.022410830440143793,
+      0.03287084771734961
+    ],
+    "joint_position_rad": [
+      -0.031088536605238914,
+      0.10209408402442932,
+      0.022822938859462738,
+      -1.5296684503555298,
+      -0.06880831718444824,
+      1.6758500337600708,
+      0.03053482249379158
+    ],
+    "gripper_closedness": 0.21575957536697388,
+    "gripper_width_m": 0.06702642887830734
+  },
+  "training_start_reference": {
+    "position_median_m": [
+      0.5946163535118103,
+      -0.017549626529216766,
+      0.6033156514167786
+    ],
+    "rotation_so3_mean_rpy_rad": [
+      3.0788459145620997,
+      -0.047565974611152306,
+      -0.02585151776505379
+    ],
+    "rotation_so3_mean_quaternion_xyzw": [
+      0.999132119900763,
+      -0.013661282197565634,
+      0.02336172499259757,
+      0.03166395674415827
+    ],
+    "gripper_closedness_median": 0.21575957536697388,
+    "gripper_width_median_m": 0.06702642887830734
+  },
+  "training_start_envelope": {
+    "position_radius_m": {
+      "p50": 0.033006357788535286,
+      "p95": 0.06874460083157914,
+      "p99": 0.08120865040016337,
+      "max": 0.10260663062813809
+    },
+    "position_axis_abs_error_m": {
+      "p95": [
+        0.05471128225326538,
+        0.0375630259513855,
+        0.04477742314338684
+      ],
+      "p99": [
+        0.06955844163894653,
+        0.049838121980428696,
+        0.058479130268096924
+      ]
+    },
+    "rotation_geodesic_error_rad": {
+      "p50": 0.05446212574590022,
+      "p95": 0.12095350342649412,
+      "p99": 0.1659474873183736,
+      "max": 0.19786683021162432
+    }
+  },
+  "validation": {
+    "initial_state_to_first_action_abs_delta_mean": [
+      0.00019898799716236372,
+      0.00029928798544865136,
+      0.0004171239053272725,
+      9.235409772980235e-05,
+      0.0008850690847528134,
+      0.0005248608267671037,
+      0.00015645199700405724
+    ],
+    "initial_state_to_first_action_abs_delta_max": [
+      0.003526926040649414,
+      0.00605437159538269,
+      0.006502747535705566,
+      0.01068568229675293,
+      0.011464197188615799,
+      0.007698338478803635,
+      0.0021026581525802612
+    ],
+    "gripper_closedness_width_correlation": -0.8269819192676713,
+    "per_task_start_summary": [
+      {
+        "task_index": 0,
+        "task": "pick the mcdonald on the table, hang it on the shelf.",
+        "episode_count": 90,
+        "position_mean_m": [
+          0.5917126874128977,
+          -0.022742197503490994,
+          0.5947262346744537
+        ],
+        "position_std_m": [
+          0.026830852385882592,
+          0.015160559740527251,
+          0.022031028889594035
+        ],
+        "rotation_mean_rpy_rad": [
+          3.0591025821289324,
+          -0.03590932274641445,
+          -0.0318815297440489
+        ]
+      },
+      {
+        "task_index": 1,
+        "task": "pick the cup on the table, hang it on the shelf.",
+        "episode_count": 89,
+        "position_mean_m": [
+          0.5987684720017937,
+          -0.018787622438701853,
+          0.6046018875047062
+        ],
+        "position_std_m": [
+          0.017334901413778168,
+          0.00886971674519486,
+          0.015248796849107115
+        ],
+        "rotation_mean_rpy_rad": [
+          3.0674911894155716,
+          -0.05417211853697057,
+          -0.020149652145988295
+        ]
+      },
+      {
+        "task_index": 2,
+        "task": "pick the chili on the table, put it into the drawer then push the upper drawer close.",
+        "episode_count": 100,
+        "position_mean_m": [
+          0.5784829121828079,
+          -0.014594202764783404,
+          0.608017520904541
+        ],
+        "position_std_m": [
+          0.021068510617185496,
+          0.023263031758889254,
+          0.014163887420939169
+        ],
+        "rotation_mean_rpy_rad": [
+          3.117117554055274,
+          -0.043255472040188536,
+          0.0058474480461443434
+        ]
+      },
+      {
+        "task_index": 3,
+        "task": "pick up the jenga block on the table, put it into the drawer, then push the upper drawer closed.",
+        "episode_count": 91,
+        "position_mean_m": [
+          0.6134697866963816,
+          -0.008401748836939197,
+          0.5803047706792642
+        ],
+        "position_std_m": [
+          0.021085432945371747,
+          0.015551766380197321,
+          0.015478168401013827
+        ],
+        "rotation_mean_rpy_rad": [
+          3.069957726554517,
+          -0.044080076952277336,
+          -0.024031364551231338
+        ]
+      },
+      {
+        "task_index": 4,
+        "task": "pick the jenga on the left side, stack it on the other jenga.",
+        "episode_count": 89,
+        "position_mean_m": [
+          0.6131715854901946,
+          -0.019996099420097196,
+          0.6161309507455719
+        ],
+        "position_std_m": [
+          0.03970175346808538,
+          0.02092169545923754,
+          0.028174662183754643
+        ],
+        "rotation_mean_rpy_rad": [
+          3.089676266894182,
+          -0.07647931994109847,
+          -0.05848004013701358
+        ]
+      },
+      {
+        "task_index": 5,
+        "task": "pick the yellow ring on the left side, stack it on the other ring.",
+        "episode_count": 92,
+        "position_mean_m": [
+          0.5881459291862405,
+          -0.02182913494803158,
+          0.6088835797880007
+        ],
+        "position_std_m": [
+          0.018301850105717023,
+          0.01736128801998911,
+          0.013302810750750224
+        ],
+        "rotation_mean_rpy_rad": [
+          3.0663770802422468,
+          -0.03330165970834775,
+          -0.03041746588038241
+        ]
+      }
+    ]
+  }
+}
